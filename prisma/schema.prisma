@@ -1,0 +1,387 @@
+// This is your Prisma schema file for Mathataqra Suez Platform
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+// User Roles Enum
+enum UserRole {
+  visitor
+  member
+  volunteer
+  lead
+  hr
+  admin
+}
+
+// Specialization Enum
+enum Specialization {
+  hr
+  pr
+  media
+  marketing
+  tech
+}
+
+// Task Status Enum
+enum TaskStatus {
+  pending
+  in_progress
+  done
+  cancelled
+}
+
+// Event Status Enum
+enum EventStatus {
+  planning
+  upcoming
+  ongoing
+  completed
+  cancelled
+}
+
+// Post Type Enum
+enum PostType {
+  announcement
+  idea_gathering
+  general
+}
+
+// Book Status Enum
+enum BookStatus {
+  reading
+  finished
+  wishlist
+}
+
+// Poll Target Enum
+enum PollTarget {
+  all
+  members
+  volunteers
+}
+
+// ==================== USERS ====================
+
+model User {
+  id               String          @id @default(uuid())
+  email            String          @unique
+  name             String
+  avatar_url       String?
+  role             UserRole        @default(visitor)
+  specialization   Specialization?
+  engagement_score Float           @default(0)
+  points           Int             @default(0)
+  joined_at        DateTime        @default(now())
+  promoted_by      String?
+  
+  // Relations
+  promoted_by_user User?           @relation("UserPromotion", fields: [promoted_by], references: [id])
+  promoted_users   User[]          @relation("UserPromotion")
+  tasks_assigned   Task[]          @relation("TaskAssignee")
+  tasks_created    Task[]          @relation("TaskCreator")
+  events_created   EventInternal[] @relation("EventCreator")
+  posts            PostInternal[]  @relation("PostAuthor")
+  comments         Comment[]
+  user_books       UserBook[]
+  reading_events   ReadingEvent[]  @relation("ReadingEventCreator")
+  polls_created    Poll[]          @relation("PollCreator")
+  poll_votes       PollVote[]
+  hr_evaluations   HrEvaluation[]  @relation("HrEvaluationEvaluator")
+  hr_evaluated     HrEvaluation[]  @relation("HrEvaluationMember")
+  hr_assignments   HrAssignment[]  @relation("HrAssignmentHr")
+  hr_assigned_by   HrAssignment[]  @relation("HrAssignmentCreator")
+  notifications    Notification[]
+  
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@map("users")
+}
+
+// ==================== TASKS ====================
+
+model Task {
+  id           String     @id @default(uuid())
+  title        String
+  description  String?
+  assigned_to  String
+  event_id     String?
+  status       TaskStatus @default(pending)
+  points       Int        @default(0)
+  deadline     DateTime?
+  created_by   String
+  
+  // Relations
+  assignee     User       @relation("TaskAssignee", fields: [assigned_to], references: [id], onDelete: Cascade)
+  creator      User       @relation("TaskCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  event        EventInternal? @relation(fields: [event_id], references: [id], onDelete: SetNull)
+  
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("tasks")
+}
+
+// ==================== EVENTS ====================
+
+model EventInternal {
+  id              String        @id @default(uuid())
+  title           String
+  description     String?
+  deadline        DateTime?
+  status          EventStatus   @default(planning)
+  created_by      String
+  specializations String[]
+  
+  // Relations
+  creator         User          @relation("EventCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  tasks           Task[]
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@map("events_internal")
+}
+
+model PublicEvent {
+  id           String   @id @default(uuid())
+  title        String
+  description  String?
+  date         DateTime
+  location     String?
+  cover_url    String?
+  is_published Boolean  @default(false)
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("public_events")
+}
+
+// ==================== POSTS & COMMENTS ====================
+
+model PostInternal {
+  id        String   @id @default(uuid())
+  type      PostType @default(general)
+  title     String?
+  content   String
+  author_id String
+  target    String?
+  
+  // Relations
+  author    User      @relation("PostAuthor", fields: [author_id], references: [id], onDelete: Cascade)
+  comments  Comment[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("posts_internal")
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  post_id   String
+  author_id String
+  content   String
+  
+  // Relations
+  post      PostInternal @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  author    User         @relation(fields: [author_id], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("comments")
+}
+
+// ==================== BOOKS & READING ====================
+
+model Book {
+  id          String     @id @default(uuid())
+  title       String
+  author      String
+  cover_url   String?
+  isbn        String?    @unique
+  description String?
+  pages       Int?
+  category    String?
+  
+  // Relations
+  user_books  UserBook[]
+  reading_events ReadingEvent[]
+  
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@map("books")
+}
+
+model UserBook {
+  id          String     @id @default(uuid())
+  user_id     String
+  book_id     String
+  status      BookStatus @default(wishlist)
+  rating      Int?
+  review      String?
+  progress    Int        @default(0)
+  finished_at DateTime?
+  
+  // Relations
+  user        User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  book        Book       @relation(fields: [book_id], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([user_id, book_id])
+  @@map("user_books")
+}
+
+model ReadingEvent {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  book_id     String
+  date        DateTime
+  created_by  String
+  status      String   @default("upcoming")
+  
+  // Relations
+  book        Book     @relation(fields: [book_id], references: [id], onDelete: Cascade)
+  creator     User     @relation("ReadingEventCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("reading_events")
+}
+
+// ==================== POLLS & VOTING ====================
+
+model Poll {
+  id         String     @id @default(uuid())
+  question   String
+  options    Json
+  created_by String
+  target     PollTarget @default(all)
+  ends_at    DateTime?
+  
+  // Relations
+  creator    User       @relation("PollCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  votes      PollVote[]
+  
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@map("polls")
+}
+
+model PollVote {
+  id              String   @id @default(uuid())
+  poll_id         String
+  user_id         String
+  selected_option Int
+  
+  // Relations
+  poll            Poll     @relation(fields: [poll_id], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([poll_id, user_id])
+  @@map("poll_votes")
+}
+
+// ==================== GAMES ====================
+
+model Game {
+  id               String   @id @default(uuid())
+  title            String
+  description      String?
+  thumbnail_url    String?
+  github_pages_url String
+  is_active        Boolean  @default(true)
+  
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("games")
+}
+
+// ==================== HR SYSTEM ====================
+
+model HrEvaluation {
+  id            String   @id @default(uuid())
+  evaluator_id  String
+  member_id     String
+  score         Int
+  strengths     String?
+  improvements  String?
+  period        String
+  
+  // Relations
+  evaluator     User     @relation("HrEvaluationEvaluator", fields: [evaluator_id], references: [id], onDelete: Cascade)
+  member        User     @relation("HrEvaluationMember", fields: [member_id], references: [id], onDelete: Cascade)
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("hr_evaluations")
+}
+
+model HrAssignment {
+  id              String   @id @default(uuid())
+  hr_member_id    String
+  assigned_team   String
+  assigned_by     String
+  
+  // Relations
+  hr_member       User     @relation("HrAssignmentHr", fields: [hr_member_id], references: [id], onDelete: Cascade)
+  creator         User     @relation("HrAssignmentCreator", fields: [assigned_by], references: [id], onDelete: Cascade)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("hr_assignments")
+}
+
+// ==================== NOTIFICATIONS ====================
+
+model Notification {
+  id        String   @id @default(uuid())
+  user_id   String
+  type      String
+  title     String
+  content   String
+  is_read   Boolean  @default(false)
+  
+  // Relations
+  user      User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("notifications")
+}
+
+// ==================== SETTINGS ====================
+
+model Setting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     Json
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
